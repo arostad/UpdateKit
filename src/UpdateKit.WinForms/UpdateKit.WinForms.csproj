@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>UpdateKit.WinForms</RootNamespace>
+    <AssemblyName>UpdateKit.WinForms</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Description>WinForms IUpdateUi adapter for UpdateKit. No updater logic.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\UpdateKit.Core\UpdateKit.Core.csproj" />
+  </ItemGroup>
+</Project>
