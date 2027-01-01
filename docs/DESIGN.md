@@ -360,3 +360,16 @@ Updating notice, success banner and What's new view are checked with screenshots
 ## 20. Open questions for Andy
 
 None blocking. Decisions made here are marked "(decided here)". One thing to confirm when convenient, not blocking: Context Menu Manager publishes \`ContextMenuManagerSetup.exe\` and a portable zip today, not the standard \`<App>-Installer-v<ver>.exe\` and \`<App>-Portable.exe\`. The design lets its adoption PR either switch names or use the asset-name overrides.
+
+
+## 21. Stage 2 implementation notes
+
+Differences and clarifications from the stage 2 build (branch core):
+
+- WinVerifyTrust is called with dwProvFlags = 0x1000 (cache-only URL retrieval) so verification never goes to the network. 0x4 is never set.
+- The signer simple name is read from the PE certificate table through the same locked handle used for hashing and WinVerifyTrust, using System.Security.Cryptography.Pkcs (SignedCms). Core therefore has one NuGet dependency, System.Security.Cryptography.Pkcs.
+- expires is a required manifest field. A manifest without it is invalid and gets no fallback.
+- An accepted expired manifest, and an accepted manifest that disagrees with version.txt, still record HighestAcceptedManifestVersion (the manifest's own version, never lowered) and the signed-once flag.
+- The Authenticode fixtures are self-signed test certificates, so no fixture is both trusted and signed by Andrew Rostad. The accept path (trusted chain plus matching signer) is not exercised by a test yet; the refusal paths are.
+- Not in stage 2: the helper flow, the Win32 notice, adapters, samples, What's new sanitizing, the prompt flow, CI, and the submodule check script.
+
