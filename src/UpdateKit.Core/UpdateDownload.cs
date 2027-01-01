@@ -42,10 +42,13 @@ public static class UpdateDownload
                     manifestSize,
                     advertised,
                     running);
+                // Zip containers are hashed and sized here. The helper checks the executable inside.
+                var isZip = assetName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
                 pending = PendingFile.OpenAndVerify(
                     pendingPath,
                     Path.Combine(stagingDirectory, "private"),
-                    expectation);
+                    expectation,
+                    verifySignatureAndVersion: !isZip);
                 if (pending.IsUsable)
                 {
                     return pending;
