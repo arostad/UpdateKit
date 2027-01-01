@@ -32,14 +32,21 @@ public static class BackupVerifier
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             var authenticode = AuthenticodeVerifier.Verify(stream, path);
-            if (!authenticode.Trusted && string.IsNullOrEmpty(authenticode.SignerSimpleName))
+#if UPDATEKIT_TEST
+            // The unsigned escape is compiled only into UPDATEKIT_TEST builds.
+            // Version rules below still apply, so a corrupted backup is refused.
+            if (!AuthenticodeVerifier.AllowUnsignedForTests)
+#endif
             {
-                return BackupVerification.Reject("unsigned");
-            }
+                if (!authenticode.Trusted && string.IsNullOrEmpty(authenticode.SignerSimpleName))
+                {
+                    return BackupVerification.Reject("unsigned");
+                }
 
-            if (!authenticode.Accepted)
-            {
-                return BackupVerification.Reject("authenticode");
+                if (!authenticode.Accepted)
+                {
+                    return BackupVerification.Reject("authenticode");
+                }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

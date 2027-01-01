@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>UpdateKit</RootNamespace>
+    <AssemblyName>UpdateKit.Core</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <Description>Test-only build of UpdateKit.Core with UPDATEKIT_TEST defined. The shipping project does not define that symbol.</Description>
+    <DefineConstants>$(DefineConstants);UPDATEKIT_TEST</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\UpdateKit.Core\*.cs" LinkBase="Core" />
+  </ItemGroup>
+
+</Project>
