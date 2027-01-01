@@ -322,6 +322,7 @@ internal sealed class ModalForm : Form
         _scroll.Controls.Add(body);
 
         footer.Margin = Padding.Empty;
+        footer.Anchor = AnchorStyles.Right | AnchorStyles.Top;
         footer.Padding = new Padding(24, 12, 24, 16);
 
         _root = new TableLayoutPanel
