@@ -14,4 +14,7 @@
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
   </ItemGroup>
 
+  <PropertyGroup Condition="'$(UpdateKitTest)'=='true'">
+    <DefineConstants>$(DefineConstants);UPDATEKIT_TEST</DefineConstants>
+  </PropertyGroup>
 </Project>

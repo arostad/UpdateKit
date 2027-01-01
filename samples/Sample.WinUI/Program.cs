@@ -9,6 +9,9 @@ public static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+#if UPDATEKIT_TEST
+        AuthenticodeVerifier.AllowUnsignedForTests = true;
+#endif
         var helperExit = Updater.TryRunHelper(args, SampleHost.CreateHelperConfig());
         if (helperExit is int exitCode)
         {

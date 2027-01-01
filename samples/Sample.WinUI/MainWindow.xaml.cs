@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -21,9 +22,18 @@ public sealed partial class MainWindow : Window
         VersionText.Text = "Version " + SampleHost.Version.ToString();
         ApplyTheme(options.Theme, updateSelector: true);
 
+#if UPDATEKIT_TEST
+        var localFolder = Environment.GetEnvironmentVariable("UPDATEKIT_LOCAL_SOURCE");
+        IUpdateSource source = !string.IsNullOrWhiteSpace(localFolder) && Directory.Exists(localFolder)
+            ? new FolderUpdateSource(localFolder)
+            : new LocalUpdateSource(
+                options.Prompt ? AppVersion.Parse("2.0.0") : SampleHost.Version,
+                advertiseWhatsNew: options.Prompt);
+#else
         var source = new LocalUpdateSource(
             options.Prompt ? AppVersion.Parse("2.0.0") : SampleHost.Version,
             advertiseWhatsNew: options.Prompt);
+#endif
         _session = new SampleSession(source, options);
         var ui = new WinUiUpdateUi(
             () => (_session.DialogHost ?? Root).XamlRoot,
@@ -35,7 +45,7 @@ public sealed partial class MainWindow : Window
             () => ThemeOf(_session.DialogHost ?? Root));
         _session.Ui = ui;
         _session.Updater = new Updater(SampleHost.CreateUpdateConfig(options, source), ui);
-        SampleHost.RequestExit = () => DispatcherQueue.TryEnqueue(Close);
+        SampleHost.RequestExit = () => DispatcherQueue.TryEnqueue(() => Application.Current.Exit());
 
         Root.ActualThemeChanged += (_, _) => WindowChrome.ApplyTitleBar(this, Root);
         Root.Loaded += OnLoaded;
@@ -142,7 +152,7 @@ public sealed partial class MainWindow : Window
     private Task ShowDemoWhatsNewAsync()
     {
         var parsed = WhatsNewParser.Parse(
-            Encoding.UTF8.GetBytes(_session.Source.Notes),
+            Encoding.UTF8.GetBytes(SampleHost.DemoNotes),
             AppVersion.Parse("2.0.0"),
             SampleHost.GitHubRepo,
             null);
@@ -249,13 +259,13 @@ public sealed partial class MainWindow : Window
 
 public sealed class SampleSession
 {
-    internal SampleSession(LocalUpdateSource source, LaunchOptions options)
+    internal SampleSession(IUpdateSource source, LaunchOptions options)
     {
         Source = source;
         Options = options;
     }
 
-    internal LocalUpdateSource Source { get; }
+    internal IUpdateSource Source { get; }
 
     public LaunchOptions Options { get; }
 

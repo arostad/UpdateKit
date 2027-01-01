@@ -60,6 +60,7 @@ public static class HelperLauncher
         try
         {
             CopyByteForByte(runningExecutablePath, destination);
+            CopyHelperDependencies(runningExecutablePath, stagingDirectory);
         }
         catch
         {
@@ -94,6 +95,38 @@ public static class HelperLauncher
     /// Deletes <c>UpdateKit-helper-&lt;32 hex&gt;.exe</c> files in the staging directory.
     /// Locked files and reparse points are left in place. Nothing else is deleted.
     /// </summary>
+    private static void CopyHelperDependencies(string runningExecutablePath, string stagingDirectory)
+    {
+        var sourceDir = Path.GetDirectoryName(Path.GetFullPath(runningExecutablePath));
+        if (string.IsNullOrEmpty(sourceDir) || !Directory.Exists(sourceDir))
+        {
+            return;
+        }
+
+        var exeName = Path.GetFileName(runningExecutablePath);
+        foreach (var file in Directory.EnumerateFiles(sourceDir, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(sourceDir, file);
+            if (string.Equals(relative, exeName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var target = Path.Combine(stagingDirectory, relative);
+            if (File.Exists(target))
+            {
+                continue;
+            }
+
+            var parent = Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(parent))
+            {
+                Directory.CreateDirectory(parent);
+            }
+
+            File.Copy(file, target, overwrite: false);
+        }
+    }
     public static void CleanupOldHelpers(string stagingDirectory)
     {
         if (string.IsNullOrWhiteSpace(stagingDirectory) || !PathSafety.IsDirectory(stagingDirectory))

@@ -1016,7 +1016,13 @@ public sealed class WinUiUpdateUi : IUpdateUi
                     _owner._current = null;
                 }
 
-                _window?.CloseAs(ModalCloseReason.None);
+                try
+                {
+                    _window?.AppWindow.Hide();
+                }
+                catch (Exception)
+                {
+                }
             }
 
             if (_owner._dispatcher.HasThreadAccess)

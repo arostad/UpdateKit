@@ -54,7 +54,7 @@ internal static class SampleHost
             InnoAppId = AppId,
             RunningMutexName = MutexName,
             RunningVersion = Version,
-            ApplicationExecutableName = Path.GetFileName(exe),
+            ApplicationExecutableName = "Sample.WinUI.exe",
             PortablePackage = PortablePackage.Zip,
             AccentColor = new RgbColor(0, 120, 212),
         };
@@ -321,3 +321,59 @@ internal sealed class LocalUpdateSource : IUpdateSource
         throw new InvalidOperationException("The sample source has no downloadable package.");
     }
 }
+
+#if UPDATEKIT_TEST
+/// <summary>Test-only folder source. Serves version.txt, the manifest, the installer, and its .sha256.</summary>
+internal sealed class FolderUpdateSource : IUpdateSource
+{
+    private readonly string _folder;
+    public FolderUpdateSource(string folder) { _folder = folder; }
+    public IReadOnlyCollection<string> AllowedHosts { get; } = Array.Empty<string>();
+
+    private string PathOf(string name) => Path.Combine(_folder, name);
+
+    private SourceResponse Read(string name)
+    {
+        var path = PathOf(name);
+        if (!File.Exists(path)) return new SourceResponse(404, Array.Empty<byte>());
+        return new SourceResponse(200, File.ReadAllBytes(path));
+    }
+
+    public Task<SourceResponse> GetVersionTextAsync(VersionRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult(Read("version.txt"));
+
+    public Task<SourceResponse> GetManifestAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(Read("update-manifest.json"));
+
+    public Task<SourceResponse?> GetManifestSignatureAsync(CancellationToken cancellationToken)
+    {
+        var path = PathOf("update-manifest.json.sig");
+        if (!File.Exists(path)) return Task.FromResult<SourceResponse?>(new SourceResponse(404, Array.Empty<byte>()));
+        return Task.FromResult<SourceResponse?>(new SourceResponse(200, File.ReadAllBytes(path)));
+    }
+
+    public Task<SourceResponse> GetWhatsNewAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(Read("whatsnew.txt"));
+
+    public async Task DownloadAssetAsync(string assetName, string? permanentTag, Stream destination, IProgress<long>? progress, CancellationToken cancellationToken)
+    {
+        var path = PathOf(assetName);
+        await using var input = File.OpenRead(path);
+        var buffer = new byte[81920];
+        long total = 0;
+        int read;
+        while ((read = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+            total += read;
+            progress?.Report(total);
+        }
+    }
+
+    public Task<string> GetAssetChecksumAsync(string assetName, string? permanentTag, CancellationToken cancellationToken)
+    {
+        var path = PathOf(assetName + ".sha256");
+        return Task.FromResult(File.ReadAllText(path));
+    }
+}
+#endif

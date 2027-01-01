@@ -55,4 +55,7 @@
     <Error Condition="'@(_SampleXaml)' == ''" Text="No .xbf or .pri found in $(OutDir)." />
     <Copy SourceFiles="@(_SampleXaml)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
   </Target>
+  <PropertyGroup Condition="'$(UpdateKitTest)'=='true'">
+    <DefineConstants>$(DefineConstants);UPDATEKIT_TEST</DefineConstants>
+  </PropertyGroup>
 </Project>
