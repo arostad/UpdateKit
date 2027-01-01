@@ -12,7 +12,8 @@ namespace UpdateKit.WinUI;
 
 /// <summary>
 /// WinUI 3 <see cref="IUpdateUi"/>. Every method runs on <see cref="DispatcherQueue"/>.
-/// Dialogs, notes, and the banner size to their content. Nothing here chooses an update.
+/// Prompts, progress, notes, and messages are owned modal windows sized to their content.
+/// The banner is an <see cref="InfoBar"/>. Nothing here chooses an update.
 /// </summary>
 public sealed class WinUiUpdateUi : IUpdateUi
 {
@@ -29,7 +30,7 @@ public sealed class WinUiUpdateUi : IUpdateUi
     private readonly AppVersion _runningVersion;
     private readonly Window? _window;
     private Panel? _overlayHost;
-    private ContentDialog? _currentDialog;
+    private ModalContentWindow? _current;
 
     public WinUiUpdateUi(
         Window window,
@@ -109,7 +110,7 @@ public sealed class WinUiUpdateUi : IUpdateUi
         ArgumentNullException.ThrowIfNull(content);
         return InvokeAsync(async () =>
         {
-            await ShowNotesDialogAsync(_strings.WhatsNew, content, cancellationToken).ConfigureAwait(true);
+            await ShowNotesWindowAsync(_strings.WhatsNew, content, cancellationToken).ConfigureAwait(true);
         });
     }
 
@@ -140,7 +141,7 @@ public sealed class WinUiUpdateUi : IUpdateUi
         }
 
         var root = await WaitForRootAsync(cancellationToken).ConfigureAwait(true);
-        if (root is null)
+        if (root is null || cancellationToken.IsCancellationRequested)
         {
             return PromptChoice.Dismissed;
         }
@@ -152,9 +153,20 @@ public sealed class WinUiUpdateUi : IUpdateUi
             "v" + offer.Version.ToString(),
             "v" + _runningVersion.ToString());
 
-        var stack = new StackPanel { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Stretch };
-        stack.Children.Add(new TextBlock { Text = body, TextWrapping = TextWrapping.Wrap });
+        var stack = new StackPanel
+        {
+            Spacing = 12,
+            Margin = new Thickness(24, 0, 24, 12),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        stack.Children.Add(new TextBlock
+        {
+            Text = body,
+            TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.None,
+        });
 
+        ModalContentWindow? dialog = null;
         if (offer.HasWhatsNew && fetchWhatsNew is not null)
         {
             var link = new HyperlinkButton
@@ -163,7 +175,12 @@ public sealed class WinUiUpdateUi : IUpdateUi
                 Padding = new Thickness(0),
                 HorizontalAlignment = HorizontalAlignment.Left,
             };
-            var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+            var error = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                TextTrimming = TextTrimming.None,
+                Visibility = Visibility.Collapsed,
+            };
             var notes = new StackPanel { Spacing = 8, Visibility = Visibility.Collapsed };
             var busy = 0;
             link.Click += (_, _) =>
@@ -173,31 +190,46 @@ public sealed class WinUiUpdateUi : IUpdateUi
                     return;
                 }
 
-                _ = LoadNotesAsync(link, error, notes, fetchWhatsNew, cancellationToken, () => Interlocked.Exchange(ref busy, 0));
+                _ = LoadNotesAsync(link, error, notes, fetchWhatsNew, cancellationToken, () => dialog?.Reflow(), () => Interlocked.Exchange(ref busy, 0));
             };
             stack.Children.Add(link);
             stack.Children.Add(error);
             stack.Children.Add(notes);
         }
 
-        var dialog = CreateDialog(root, stack);
-        dialog.Title = _strings.PromptTitle;
-        dialog.PrimaryButtonText = _strings.Update;
-        dialog.CloseButtonText = offer.Mandatory ? string.Empty : _strings.Later;
-        dialog.DefaultButton = ContentDialogButton.Primary;
+        Button? later = null;
+        if (!offer.Mandatory)
+        {
+            later = MakeButton(_strings.Later, accent: false);
+            later.Click += (_, _) => dialog?.CloseAs(ModalCloseReason.Later);
+        }
 
-        var result = await ShowDialogAsync(dialog, cancellationToken).ConfigureAwait(true);
-        if (result == ContentDialogResult.Primary)
+        var update = MakeButton(_strings.Update, accent: true);
+        update.Click += (_, _) => dialog?.CloseAs(ModalCloseReason.Update);
+        var footer = later is null ? ButtonBar(update) : ButtonBar(later, update);
+        dialog = CreateWindow(_strings.PromptTitle, stack, footer, update);
+
+        var reason = await ShowModalAsync(dialog, cancellationToken).ConfigureAwait(true);
+        return MapPrompt(reason, offer.Mandatory, cancellationToken.IsCancellationRequested);
+    }
+
+    private static PromptChoice MapPrompt(ModalCloseReason reason, bool mandatory, bool cancelled)
+    {
+        if (reason == ModalCloseReason.Update)
         {
             return PromptChoice.Update;
         }
 
-        if (cancellationToken.IsCancellationRequested || offer.Mandatory)
+        // ContentDialogResult.None was Later, Escape, and programmatic Hide.
+        // None snoozes unless the offer is mandatory or the prompt was cancelled.
+        if (cancelled || mandatory)
         {
             return PromptChoice.Dismissed;
         }
 
-        return result == ContentDialogResult.None ? PromptChoice.Later : PromptChoice.Dismissed;
+        return reason is ModalCloseReason.None or ModalCloseReason.Later
+            ? PromptChoice.Later
+            : PromptChoice.Dismissed;
     }
 
     private async Task LoadNotesAsync(
@@ -206,6 +238,7 @@ public sealed class WinUiUpdateUi : IUpdateUi
         StackPanel notes,
         Func<CancellationToken, Task<WhatsNewFetchResult>> fetchWhatsNew,
         CancellationToken cancellationToken,
+        Action relayout,
         Action finished)
     {
         try
@@ -235,6 +268,7 @@ public sealed class WinUiUpdateUi : IUpdateUi
             if (result.Status == WhatsNewFetchStatus.HideLink)
             {
                 link.Visibility = Visibility.Collapsed;
+                relayout();
                 return;
             }
 
@@ -243,12 +277,14 @@ public sealed class WinUiUpdateUi : IUpdateUi
                 error.Text = string.IsNullOrWhiteSpace(result.Message) ? _strings.WhatsNewUnavailable : result.Message;
                 error.Visibility = Visibility.Visible;
                 link.IsEnabled = true;
+                relayout();
                 return;
             }
 
             if (result.Content is null)
             {
                 link.Visibility = Visibility.Collapsed;
+                relayout();
                 return;
             }
 
@@ -257,17 +293,19 @@ public sealed class WinUiUpdateUi : IUpdateUi
             notes.Children.Add(ReleaseNotesLink(result.Content.FullReleaseNotesUrl));
             notes.Visibility = Visibility.Visible;
             link.Visibility = Visibility.Collapsed;
+            relayout();
         }
         catch (Exception)
         {
             try
             {
                 await SwitchToUiAsync().ConfigureAwait(false);
-                if (link.Visibility == Visibility.Visible)
+                if (link.Visibility == Visibility.Visible && link.XamlRoot is not null)
                 {
                     link.IsEnabled = true;
                     error.Text = _strings.WhatsNewUnavailable;
                     error.Visibility = Visibility.Visible;
+                    relayout();
                 }
             }
             catch (Exception)
@@ -282,53 +320,36 @@ public sealed class WinUiUpdateUi : IUpdateUi
 
     private IProgressView ShowProgressCore(string title, CancellationTokenSource cancelSource)
     {
-        var root = _xamlRoot();
-        var stack = new StackPanel { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var bar = new ProgressBar { IsIndeterminate = true, Minimum = 0, Maximum = 100 };
-        stack.Children.Add(status);
-        stack.Children.Add(bar);
-
-        var dialog = new ContentDialog
+        var status = new TextBlock
         {
-            Title = title,
-            CloseButtonText = _strings.Cancel,
-            DefaultButton = ContentDialogButton.None,
+            TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.None,
         };
-        if (root is not null)
-        {
-            dialog.XamlRoot = root;
-            dialog.RequestedTheme = CurrentTheme();
-            dialog.Content = Wrap(root, stack);
-        }
-
-        var view = new ProgressView(this, dialog, bar, status, cancelSource);
-        dialog.CloseButtonClick += (_, _) => view.CancelFromButton();
-        if (root is not null)
+        var bar = new ProgressBar { IsIndeterminate = true, Minimum = 0, Maximum = 100 };
+        var view = new ProgressView(this, title, bar, status, cancelSource);
+        if (_xamlRoot() is not null)
         {
             view.Show();
         }
         else
         {
-            _ = ShowProgressWhenReadyAsync(view, dialog, stack);
+            _ = ShowProgressWhenReadyAsync(view);
         }
 
         return view;
     }
 
-    private async Task ShowProgressWhenReadyAsync(ProgressView view, ContentDialog dialog, StackPanel stack)
+    private async Task ShowProgressWhenReadyAsync(ProgressView view)
     {
         try
         {
             var root = await WaitForRootAsync(CancellationToken.None).ConfigureAwait(true);
+            await SwitchToUiAsync().ConfigureAwait(true);
             if (root is null || view.IsClosed)
             {
                 return;
             }
 
-            dialog.XamlRoot = root;
-            dialog.RequestedTheme = CurrentTheme();
-            dialog.Content = Wrap(root, stack);
             view.Show();
         }
         catch (OperationCanceledException)
@@ -336,7 +357,7 @@ public sealed class WinUiUpdateUi : IUpdateUi
         }
     }
 
-    private async Task ShowNotesDialogAsync(string title, WhatsNewContent content, CancellationToken cancellationToken)
+    private async Task ShowNotesWindowAsync(string title, WhatsNewContent content, CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested)
         {
@@ -344,19 +365,25 @@ public sealed class WinUiUpdateUi : IUpdateUi
         }
 
         var root = await WaitForRootAsync(cancellationToken).ConfigureAwait(true);
-        if (root is null)
+        if (root is null || cancellationToken.IsCancellationRequested)
         {
             return;
         }
 
-        var stack = new StackPanel { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var stack = new StackPanel
+        {
+            Spacing = 12,
+            Margin = new Thickness(24, 0, 24, 12),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
         stack.Children.Add(PlainNotes(content.Text));
         stack.Children.Add(ReleaseNotesLink(content.FullReleaseNotesUrl));
-        var dialog = CreateDialog(root, stack);
-        dialog.Title = title;
-        dialog.CloseButtonText = "OK";
-        dialog.DefaultButton = ContentDialogButton.Close;
-        await ShowDialogAsync(dialog, cancellationToken).ConfigureAwait(true);
+
+        ModalContentWindow? dialog = null;
+        var close = MakeButton("Close", accent: false);
+        close.Click += (_, _) => dialog?.CloseAs(ModalCloseReason.None);
+        dialog = CreateWindow(title, stack, ButtonBar(close), close);
+        await ShowModalAsync(dialog, cancellationToken).ConfigureAwait(true);
     }
 
     private async Task ShowMessageCoreAsync(string text, CancellationToken cancellationToken)
@@ -367,15 +394,81 @@ public sealed class WinUiUpdateUi : IUpdateUi
         }
 
         var root = await WaitForRootAsync(cancellationToken).ConfigureAwait(true);
-        if (root is null)
+        if (root is null || cancellationToken.IsCancellationRequested)
         {
             return;
         }
 
-        var dialog = CreateDialog(root, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap });
-        dialog.CloseButtonText = "OK";
-        dialog.DefaultButton = ContentDialogButton.Close;
-        await ShowDialogAsync(dialog, cancellationToken).ConfigureAwait(true);
+        var body = new TextBlock
+        {
+            Text = text,
+            TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.None,
+            Margin = new Thickness(24, 4, 24, 12),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        ModalContentWindow? dialog = null;
+        var ok = MakeButton("OK", accent: false);
+        ok.Click += (_, _) => dialog?.CloseAs(ModalCloseReason.None);
+        dialog = CreateWindow(null, body, ButtonBar(ok), ok);
+        await ShowModalAsync(dialog, cancellationToken).ConfigureAwait(true);
+    }
+
+    private ModalContentWindow CreateWindow(string? title, FrameworkElement body, UIElement footer, Button? defaultButton)
+    {
+        return new ModalContentWindow(title, body, footer, CurrentTheme(), CurrentOwnerHwnd(), CurrentScale(), defaultButton);
+    }
+
+    private async Task<ModalCloseReason> ShowModalAsync(ModalContentWindow window, CancellationToken cancellationToken)
+    {
+        await HideCurrentAsync().ConfigureAwait(true);
+        await SwitchToUiAsync().ConfigureAwait(true);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ModalCloseReason.None;
+        }
+
+        _current = window;
+        using var registration = cancellationToken.Register(() =>
+        {
+            _dispatcher.TryEnqueue(() =>
+            {
+                if (ReferenceEquals(_current, window))
+                {
+                    window.CloseAs(ModalCloseReason.None);
+                }
+            });
+        });
+
+        try
+        {
+            return await window.ShowAsync().ConfigureAwait(true);
+        }
+        finally
+        {
+            if (ReferenceEquals(_current, window))
+            {
+                _current = null;
+            }
+        }
+    }
+
+    private async Task HideCurrentAsync()
+    {
+        var window = _current;
+        if (window is null)
+        {
+            return;
+        }
+
+        var closed = window.WhenClosed;
+        window.CloseAs(ModalCloseReason.None);
+        await Task.WhenAny(closed, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(true);
+        await SwitchToUiAsync().ConfigureAwait(true);
+        if (ReferenceEquals(_current, window))
+        {
+            _current = null;
+        }
     }
 
     private void ShowBannerCore(string text, TimeSpan visibleFor)
@@ -498,40 +591,13 @@ public sealed class WinUiUpdateUi : IUpdateUi
         return host;
     }
 
-    private ContentDialog CreateDialog(XamlRoot root, UIElement content)
-    {
-        return new ContentDialog
-        {
-            XamlRoot = root,
-            RequestedTheme = CurrentTheme(),
-            Content = Wrap(root, content),
-        };
-    }
-
-    private static ScrollViewer Wrap(XamlRoot root, UIElement content)
-    {
-        var scroll = new ScrollViewer
-        {
-            Content = content,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollMode = ScrollMode.Disabled,
-            VerticalScrollMode = ScrollMode.Enabled,
-        };
-        if (root.Size.Height > 0)
-        {
-            scroll.MaxHeight = root.Size.Height * 0.7;
-        }
-
-        return scroll;
-    }
-
     private static UIElement PlainNotes(string text)
     {
         return new TextBlock
         {
             Text = text,
             TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.None,
             IsTextSelectionEnabled = true,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
@@ -549,76 +615,35 @@ public sealed class WinUiUpdateUi : IUpdateUi
         return link;
     }
 
-    private async Task<ContentDialogResult> ShowDialogAsync(ContentDialog dialog, CancellationToken cancellationToken)
+    private static Button MakeButton(string text, bool accent)
     {
-        await HideCurrentAsync().ConfigureAwait(true);
-        if (cancellationToken.IsCancellationRequested)
+        var button = new Button
         {
-            return ContentDialogResult.None;
+            Content = text,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        if (accent)
+        {
+            ModalContentWindow.TryApplyStyle(button, "AccentButtonStyle");
         }
 
-        _currentDialog = dialog;
-        using var registration = cancellationToken.Register(() =>
-        {
-            if (_dispatcher.HasThreadAccess)
-            {
-                dialog.Hide();
-            }
-            else
-            {
-                _dispatcher.TryEnqueue(() => dialog.Hide());
-            }
-        });
-
-        try
-        {
-            return await ShowAllowingOneAsync(dialog).ConfigureAwait(true);
-        }
-        finally
-        {
-            if (ReferenceEquals(_currentDialog, dialog))
-            {
-                _currentDialog = null;
-            }
-        }
+        return button;
     }
 
-    private async Task<ContentDialogResult> ShowAllowingOneAsync(ContentDialog dialog)
+    private static StackPanel ButtonBar(params Button[] buttons)
     {
-        try
+        var panel = new StackPanel
         {
-            return await dialog.ShowAsync();
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or System.Runtime.InteropServices.COMException)
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        foreach (var button in buttons)
         {
-            await HideCurrentAsync().ConfigureAwait(true);
-            _currentDialog = dialog;
-            return await dialog.ShowAsync();
-        }
-    }
-
-    private async Task HideCurrentAsync()
-    {
-        var dialog = _currentDialog;
-        if (dialog is null)
-        {
-            return;
+            panel.Children.Add(button);
         }
 
-        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        void OnClosed(ContentDialog sender, ContentDialogClosedEventArgs args)
-        {
-            sender.Closed -= OnClosed;
-            closed.TrySetResult();
-        }
-
-        dialog.Closed += OnClosed;
-        dialog.Hide();
-        await Task.WhenAny(closed.Task, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(true);
-        if (ReferenceEquals(_currentDialog, dialog))
-        {
-            _currentDialog = null;
-        }
+        return panel;
     }
 
     private async Task<XamlRoot?> WaitForRootAsync(CancellationToken cancellationToken)
@@ -637,6 +662,23 @@ public sealed class WinUiUpdateUi : IUpdateUi
         }
 
         return _xamlRoot();
+    }
+
+    private nint CurrentOwnerHwnd()
+    {
+        var fromRoot = WindowChrome.HwndFromRoot(_xamlRoot());
+        return fromRoot != 0 ? fromRoot : WindowChrome.HwndFromWindow(_window);
+    }
+
+    private double CurrentScale()
+    {
+        var root = _xamlRoot();
+        if (root?.RasterizationScale is > 0 and var scale)
+        {
+            return scale;
+        }
+
+        return 1;
     }
 
     private ElementTheme CurrentTheme()
@@ -825,22 +867,23 @@ public sealed class WinUiUpdateUi : IUpdateUi
     private sealed class ProgressView : IProgressView
     {
         private readonly WinUiUpdateUi _owner;
-        private readonly ContentDialog _dialog;
+        private readonly string _title;
         private readonly ProgressBar _bar;
         private readonly TextBlock _status;
         private readonly CancellationTokenSource _cancel;
+        private ModalContentWindow? _window;
         private int _closed;
         private int _shown;
 
         public ProgressView(
             WinUiUpdateUi owner,
-            ContentDialog dialog,
+            string title,
             ProgressBar bar,
             TextBlock status,
             CancellationTokenSource cancel)
         {
             _owner = owner;
-            _dialog = dialog;
+            _title = title;
             _bar = bar;
             _status = status;
             _cancel = cancel;
@@ -855,61 +898,56 @@ public sealed class WinUiUpdateUi : IUpdateUi
                 return;
             }
 
-            var previous = _owner._currentDialog;
-            _owner._currentDialog = _dialog;
-            if (previous is not null && !ReferenceEquals(previous, _dialog))
+            var cancel = MakeButton(_owner._strings.Cancel, accent: false);
+            ModalContentWindow? window = null;
+            cancel.Click += (_, _) =>
             {
-                previous.Hide();
-            }
+                CancelFromButton();
+                window?.CloseAs(ModalCloseReason.None);
+            };
 
-            _ = ObserveAsync();
-        }
-
-        private async Task ObserveAsync()
-        {
-            try
+            var stack = new StackPanel
             {
-                await _dialog.ShowAsync();
-            }
-            catch (Exception exception) when (exception is InvalidOperationException or System.Runtime.InteropServices.COMException)
-            {
-                if (IsClosed)
-                {
-                    return;
-                }
-
-                try
-                {
-                    await _dialog.ShowAsync();
-                }
-                catch (Exception retry) when (retry is InvalidOperationException or System.Runtime.InteropServices.COMException)
-                {
-                }
-            }
+                Spacing = 12,
+                Margin = new Thickness(24, 4, 24, 12),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            stack.Children.Add(_status);
+            stack.Children.Add(_bar);
+            window = _owner.CreateWindow(_title, stack, ButtonBar(cancel), defaultButton: null);
+            _window = window;
+            _ = _owner.ShowModalAsync(window, CancellationToken.None);
         }
 
         public void Report(long bytesReceived, long? totalBytes = null)
         {
             void Apply()
             {
-                if (IsClosed)
+                if (IsClosed || _window is null || _window.HasClosed)
                 {
                     return;
                 }
 
+                var previous = _status.Text ?? string.Empty;
                 if (totalBytes is > 0)
                 {
                     var percent = Math.Clamp(bytesReceived * 100d / totalBytes.Value, 0d, 100d);
                     _bar.IsIndeterminate = false;
                     _bar.Value = percent;
                     _status.Text = percent.ToString("0", CultureInfo.InvariantCulture) + "%";
-                    return;
+                }
+                else
+                {
+                    _bar.IsIndeterminate = true;
+                    _status.Text = bytesReceived > 0
+                        ? bytesReceived.ToString("N0", CultureInfo.InvariantCulture) + " bytes"
+                        : string.Empty;
                 }
 
-                _bar.IsIndeterminate = true;
-                _status.Text = bytesReceived > 0
-                    ? bytesReceived.ToString("N0", CultureInfo.InvariantCulture) + " bytes"
-                    : string.Empty;
+                if ((_status.Text ?? string.Empty).Length > previous.Length)
+                {
+                    _window.Reflow();
+                }
             }
 
             if (_owner._dispatcher.HasThreadAccess)
@@ -947,12 +985,12 @@ public sealed class WinUiUpdateUi : IUpdateUi
 
             void Close()
             {
-                if (ReferenceEquals(_owner._currentDialog, _dialog))
+                if (_window is not null && ReferenceEquals(_owner._current, _window))
                 {
-                    _owner._currentDialog = null;
+                    _owner._current = null;
                 }
 
-                _dialog.Hide();
+                _window?.CloseAs(ModalCloseReason.None);
             }
 
             if (_owner._dispatcher.HasThreadAccess)
