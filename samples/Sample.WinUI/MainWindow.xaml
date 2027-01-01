@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Sample.WinUI.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="UpdateKit Sample">
+    <Grid x:Name="Root" Padding="24" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel x:Name="BannerHost" Spacing="8" />
+
+        <TextBlock Grid.Row="1" Text="UpdateKit Sample" FontWeight="Bold" TextWrapping="Wrap"
+                   Style="{StaticResource SubtitleTextBlockStyle}" />
+
+        <TextBlock x:Name="VersionText" Grid.Row="2" TextWrapping="Wrap" />
+
+        <StackPanel x:Name="Actions" Grid.Row="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button x:Name="CheckButton" Content="Check for updates" Click="OnCheckClick" />
+            <Button x:Name="AboutButton" Content="About" Click="OnAboutClick" />
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock Text="Theme" VerticalAlignment="Center" />
+                <ComboBox x:Name="ThemeSelector" SelectionChanged="OnThemeChanged">
+                    <ComboBoxItem Content="System" Tag="System" />
+                    <ComboBoxItem Content="Light" Tag="Light" />
+                    <ComboBoxItem Content="Dark" Tag="Dark" />
+                </ComboBox>
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</Window>
