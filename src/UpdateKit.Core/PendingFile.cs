@@ -31,7 +31,18 @@ public sealed class PendingFile : IDisposable
 
     public FileStream? Handle => _disposed ? null : _stream;
 
-    public static PendingFile OpenAndVerify(string path, string privateDirectory, ArtifactExpectation expectation)
+    public static PendingFile OpenAndVerify(string path, string privateDirectory, ArtifactExpectation expectation) =>
+        OpenAndVerify(path, privateDirectory, expectation, verifySignatureAndVersion: true);
+
+    /// <param name="verifySignatureAndVersion">
+    /// False for a zip container. The hash is still checked through the locked handle.
+    /// The helper checks Authenticode and file version on the executable inside the archive.
+    /// </param>
+    public static PendingFile OpenAndVerify(
+        string path,
+        string privateDirectory,
+        ArtifactExpectation expectation,
+        bool verifySignatureAndVersion)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentException.ThrowIfNullOrWhiteSpace(privateDirectory);
@@ -55,7 +66,7 @@ public sealed class PendingFile : IDisposable
         var pending = new PendingFile(opened, verifyPath, copied);
         try
         {
-            pending.Evaluate(expectation);
+            pending.Evaluate(expectation, verifySignatureAndVersion);
             return pending;
         }
         catch
@@ -77,7 +88,7 @@ public sealed class PendingFile : IDisposable
         _stream = null;
     }
 
-    private void Evaluate(ArtifactExpectation expectation)
+    private void Evaluate(ArtifactExpectation expectation, bool verifySignatureAndVersion)
     {
         var integrity = ArtifactIntegrity.Check(
             _stream!,
@@ -91,6 +102,13 @@ public sealed class PendingFile : IDisposable
         {
             Reason = integrity.Reason;
             IsUsable = false;
+            return;
+        }
+
+        if (!verifySignatureAndVersion)
+        {
+            IsUsable = true;
+            Reason = null;
             return;
         }
 
