@@ -89,6 +89,11 @@ public sealed partial class MainWindow : Window
             {
                 await ShowDemoWhatsNewAsync().ConfigureAwait(true);
             }
+
+            if (_options.Progress)
+            {
+                ShowDemoProgress();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -220,6 +225,15 @@ public sealed partial class MainWindow : Window
             _sized = true;
             WindowChrome.CenterInWorkArea(this);
         }
+    }
+
+    private IProgressView? _demoProgress;
+
+    private void ShowDemoProgress()
+    {
+        var cancel = new CancellationTokenSource();
+        _demoProgress = _session.Ui.ShowProgress("Downloading update", cancel);
+        _demoProgress.Report(4200000, 10000000);
     }
 
     private static ElementTheme ThemeOf(FrameworkElement element)

@@ -134,6 +134,8 @@ public sealed class LaunchOptions
 
     public bool About { get; private set; }
 
+    public bool Progress { get; private set; }
+
     public ElementTheme Theme { get; private set; } = ElementTheme.Default;
 
     public static LaunchOptions Parse(string[] args)
@@ -157,6 +159,10 @@ public sealed class LaunchOptions
             else if (argument.Equals("--demo-about", StringComparison.Ordinal))
             {
                 options.About = true;
+            }
+            else if (argument.Equals("--demo-progress", StringComparison.Ordinal))
+            {
+                options.Progress = true;
             }
             else if (argument.Equals("--theme", StringComparison.Ordinal) && index + 1 < args.Length)
             {

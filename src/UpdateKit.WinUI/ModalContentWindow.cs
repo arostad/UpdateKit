@@ -237,7 +237,9 @@ internal sealed class ModalContentWindow : Window
     private void ApplyChrome()
     {
         WindowChrome.ApplyTitleBar(this, _root);
-        _root.Background = FindBrush("ApplicationPageBackgroundThemeBrush") ?? PageBrush(_root.ActualTheme);
+        // Application.Current.Resources resolves theme brushes for the app theme,
+        // not this element's RequestedTheme. Use the element's ActualTheme.
+        _root.Background = PageBrush(_root.ActualTheme);
         _footer.BorderBrush = FindBrush("DividerStrokeColorDefaultBrush") ?? DividerBrush(_root.ActualTheme);
     }
 
@@ -279,21 +281,15 @@ internal sealed class ModalContentWindow : Window
                 return false;
             }
 
+            // Measure the whole three-row root (header Auto, body Star, footer Auto)
+            // with infinite height so the footer is included in the desired size.
+            _root.Height = double.NaN;
             var infinite = new Size(double.PositiveInfinity, double.PositiveInfinity);
-            var titleSize = MeasureElement(_title, infinite);
-            var bodySize = MeasureElement(_body, infinite);
-            var footerSize = MeasureElement(_footer, infinite);
-            var naturalWidth = Math.Max(titleSize.Width, Math.Max(bodySize.Width, footerSize.Width));
+            _root.Measure(infinite);
+            var naturalWidth = _root.DesiredSize.Width;
             var width = Math.Min(naturalWidth, maxWidth);
-            if (width + 0.5 < naturalWidth)
-            {
-                var constrained = new Size(width, double.PositiveInfinity);
-                titleSize = MeasureElement(_title, constrained);
-                bodySize = MeasureElement(_body, constrained);
-                footerSize = MeasureElement(_footer, constrained);
-            }
-
-            var height = titleSize.Height + bodySize.Height + footerSize.Height;
+            _root.Measure(new Size(width, double.PositiveInfinity));
+            var height = _root.DesiredSize.Height;
             if (!double.IsFinite(width) || !double.IsFinite(height) || width < 1 || height < 1)
             {
                 return false;
@@ -301,6 +297,7 @@ internal sealed class ModalContentWindow : Window
 
             height = Math.Min(height, maxHeight);
             ApplyClientSize(width, height, scale);
+            FitRootToClient(scale);
 
             // Control templates expand after the first measure. Grow until the
             // scroll viewer can show the body, or until the work-area cap.
@@ -323,6 +320,7 @@ internal sealed class ModalContentWindow : Window
 
                 height = Math.Min(maxHeight, height + overflow);
                 ApplyClientSize(width, height, scale);
+                FitRootToClient(scale);
             }
 
             WindowChrome.CenterOn(this, _ownerHwnd);
@@ -354,6 +352,37 @@ internal sealed class ModalContentWindow : Window
         }
     }
 
+    private void FitRootToClient(double scale)
+    {
+        // The window's ClientAreaPresenter stays at the height it had before
+        // ResizeClient, so the root is arranged to that old height. The Star
+        // body then takes the extra space and the Auto footer lands below the
+        // visible client. Pin the root to the client height that is actually
+        // on screen so the footer stays inside it.
+        if (scale <= 0)
+        {
+            return;
+        }
+
+        var clientHeight = AppWindow.ClientSize.Height / scale;
+        var clientWidth = AppWindow.ClientSize.Width / scale;
+        if (clientHeight < 1 || clientWidth < 1)
+        {
+            return;
+        }
+
+        _root.VerticalAlignment = VerticalAlignment.Top;
+        _root.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _root.Width = clientWidth;
+        _root.Height = clientHeight;
+        try
+        {
+            _root.UpdateLayout();
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or COMException)
+        {
+        }
+    }
     private void ApplyClientSize(double widthDip, double heightDip, double scale)
     {
         var pixelsWide = Math.Max(1, (int)Math.Ceiling(widthDip * scale));
