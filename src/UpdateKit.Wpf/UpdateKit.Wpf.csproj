@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>UpdateKit.Wpf</RootNamespace>
+    <AssemblyName>UpdateKit.Wpf</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <UseWPF>true</UseWPF>
+    <Description>WPF IUpdateUi adapter for UpdateKit. No updater logic.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\UpdateKit.Core\UpdateKit.Core.csproj" />
+  </ItemGroup>
+</Project>
