@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.Win32;
 using UpdateKit;
+using System.Runtime.InteropServices;
 using UpdateKit.WinForms;
 
 namespace Sample.WinForms;
@@ -18,6 +19,8 @@ public sealed class MainWindow : Form
         _options = options;
         _choice = options.Theme;
         Text = "UpdateKit Sample";
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         StartPosition = FormStartPosition.CenterScreen;
@@ -60,15 +63,27 @@ public sealed class MainWindow : Form
         root.Controls.Add(actions);
         Controls.Add(root);
         ApplyTheme();
+        HandleCreated += (_, _) => ApplyTitleBar();
         Shown += async (_, _) => await RunStartupAsync();
         FormClosed += (_, _) => _session.Updater.Dispose();
     }
+
+    private void ApplyTitleBar()
+    {
+        if (!IsHandleCreated) return;
+        var useDark = IsDark() ? 1 : 0;
+        _ = DwmSetWindowAttribute(Handle, 20, ref useDark, sizeof(int));
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
 
     private void ApplyTheme()
     {
         var dark = IsDark();
         BackColor = dark ? Color.FromArgb(32, 32, 32) : Color.FromArgb(249, 249, 249);
         ForeColor = dark ? Color.White : Color.FromArgb(28, 28, 28);
+        ApplyTitleBar();
         PaintChildren(this, dark);
     }
 

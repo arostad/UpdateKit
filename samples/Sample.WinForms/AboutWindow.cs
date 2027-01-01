@@ -1,4 +1,5 @@
 using UpdateKit;
+using System.Runtime.InteropServices;
 using UpdateKit.WinForms;
 
 namespace Sample.WinForms;
@@ -8,6 +9,8 @@ public sealed class AboutWindow : Form
     public AboutWindow(SampleSession session, UpdateTheme theme)
     {
         Text = "About UpdateKit Sample";
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         StartPosition = FormStartPosition.CenterParent;
@@ -41,6 +44,11 @@ public sealed class AboutWindow : Form
         root.Controls.Add(body, 0, 0);
         root.Controls.Add(footer, 0, 1);
         Controls.Add(root);
+        HandleCreated += (_, _) =>
+        {
+            var useDark = theme == UpdateTheme.Dark ? 1 : 0;
+            _ = DwmSetWindowAttribute(Handle, 20, ref useDark, sizeof(int));
+        };
         Load += (_, _) =>
         {
             var work = Screen.FromControl(this).WorkingArea;
@@ -54,4 +62,7 @@ public sealed class AboutWindow : Form
         link.LinkClicked += (_, _) => SampleHost.Open(url);
         return link;
     }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
 }

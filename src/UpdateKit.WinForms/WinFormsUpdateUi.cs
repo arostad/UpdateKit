@@ -291,12 +291,17 @@ internal sealed class ModalForm : Form
     private readonly WinFormsUpdateUi _ui;
     private readonly Panel _scroll;
     private readonly Control _body;
+    private readonly Control _footer;
+    private readonly TableLayoutPanel _root;
 
     public ModalForm(WinFormsUpdateUi ui, string title, Control body, Control footer)
     {
         _ui = ui;
         _body = body;
+        _footer = footer;
         Text = title;
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -306,21 +311,42 @@ internal sealed class ModalForm : Form
         StartPosition = FormStartPosition.CenterParent;
         ShowIcon = false;
 
-        _scroll = new Panel { AutoSize = true, AutoScroll = true, Dock = DockStyle.Fill };
-        body.Dock = DockStyle.Top;
+        _scroll = new Panel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            AutoScroll = false,
+            Margin = Padding.Empty,
+        };
+        body.Margin = Padding.Empty;
         _scroll.Controls.Add(body);
-        footer.Dock = DockStyle.Bottom;
+
+        footer.Margin = Padding.Empty;
         footer.Padding = new Padding(24, 12, 24, 16);
-        var root = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, RowCount = 2, Dock = DockStyle.Fill };
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.Controls.Add(_scroll, 0, 0);
-        root.Controls.Add(footer, 0, 1);
-        Controls.Add(root);
+
+        _root = new TableLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 3,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+        };
+        _root.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var header = new Panel { AutoSize = true, Height = 0, Margin = Padding.Empty, Visible = false };
+        _root.Controls.Add(header, 0, 0);
+        _root.Controls.Add(_scroll, 0, 1);
+        _root.Controls.Add(footer, 0, 2);
+        Controls.Add(_root);
         ApplyTheme(ui.IsDark());
         _ui.Track(this);
         FormClosed += (_, _) => _ui.Untrack(this);
         Load += (_, _) => Reflow();
+        Shown += (_, _) => Reflow();
     }
 
     public void ShowModal()
@@ -334,7 +360,11 @@ internal sealed class ModalForm : Form
         BackColor = dark ? Color.FromArgb(32, 32, 32) : Color.FromArgb(249, 249, 249);
         ForeColor = dark ? Color.White : Color.FromArgb(28, 28, 28);
         ApplyColors(this, dark);
-        if (IsHandleCreated) ApplyTitleBar(dark);
+        if (IsHandleCreated)
+        {
+            ApplyTitleBar(dark);
+            ApplyScrollTheme(dark);
+        }
     }
 
     private static void ApplyColors(Control parent, bool dark)
@@ -363,14 +393,41 @@ internal sealed class ModalForm : Form
     public void Reflow()
     {
         var work = Screen.FromControl(_ui.OwnerForm).WorkingArea;
-        MaximumSize = new Size((int)(work.Width * 0.9), (int)(work.Height * 0.9));
+        var maxWidth = Math.Max(1, (int)(work.Width * 0.9));
+        var maxHeight = Math.Max(1, (int)(work.Height * 0.9));
+        MaximumSize = new Size(maxWidth, maxHeight);
+
+        _scroll.MaximumSize = Size.Empty;
+        _scroll.AutoScroll = false;
+        _body.MaximumSize = Size.Empty;
+        var preferred = _body.PreferredSize;
+        var footerHeight = _footer.PreferredSize.Height;
+        var chrome = Height - ClientSize.Height;
+        var bodyCap = Math.Max(1, maxHeight - footerHeight - Math.Max(0, chrome));
+        if (preferred.Height > bodyCap)
+        {
+            _scroll.AutoScroll = true;
+            _scroll.MaximumSize = new Size(0, bodyCap);
+            _scroll.AutoScrollMinSize = preferred;
+        }
+        else
+        {
+            _scroll.AutoScrollMinSize = Size.Empty;
+        }
+
+        AutoSize = true;
+        PerformLayout();
+
         var owner = _ui.OwnerForm;
         if (owner.IsHandleCreated && IsHandleCreated)
         {
             Left = owner.Left + (owner.Width - Width) / 2;
             Top = owner.Top + (owner.Height - Height) / 2;
         }
-        ApplyTitleBar(_ui.IsDark());
+
+        var dark = _ui.IsDark();
+        ApplyTitleBar(dark);
+        ApplyScrollTheme(dark);
     }
 
     private void ApplyTitleBar(bool dark)
@@ -380,10 +437,23 @@ internal sealed class ModalForm : Form
         _ = DwmSetWindowAttribute(Handle, 20, ref useDark, sizeof(int));
     }
 
+    private void ApplyScrollTheme(bool dark)
+    {
+        if (!_scroll.IsHandleCreated) return;
+        var theme = dark ? "DarkMode_Explorer" : "Explorer";
+        _ = SetWindowTheme(_scroll.Handle, theme, null);
+        foreach (Control child in _scroll.Controls)
+        {
+            if (child.IsHandleCreated) _ = SetWindowTheme(child.Handle, theme, null);
+        }
+    }
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
-}
 
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetWindowTheme(nint hwnd, string pszSubAppName, string? pszSubIdList);
+}
 internal sealed class ProgressFormView : IProgressView
 {
     private readonly WinFormsUpdateUi _ui;
