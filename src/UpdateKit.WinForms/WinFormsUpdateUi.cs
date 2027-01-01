@@ -121,11 +121,20 @@ public sealed class WinFormsUpdateUi : IUpdateUi
     {
         if (cancellationToken.IsCancellationRequested) return PromptChoice.Dismissed;
         var body = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Padding = new Padding(24, 8, 24, 12) };
+        var heading = new Label
+        {
+            AutoSize = true,
+            MaximumSize = new Size(520, 0),
+            Text = _strings.PromptTitle,
+            Margin = new Padding(3, 4, 3, 8),
+        };
+        heading.Font = new Font(heading.Font.FontFamily, 20f, FontStyle.Regular, GraphicsUnit.Point);
+        body.Controls.Add(heading);
         body.Controls.Add(new Label
         {
             AutoSize = true,
             MaximumSize = new Size(520, 0),
-            Text = string.Format(CultureInfo.CurrentCulture, _strings.PromptBody, _displayName, offer.Version, _runningVersion),
+            Text = string.Format(CultureInfo.CurrentCulture, _strings.PromptBody, _displayName, "v" + offer.Version, "v" + _runningVersion),
         });
         var notes = new Label { AutoSize = true, MaximumSize = new Size(520, 0), Visible = false };
         var error = new Label { AutoSize = true, MaximumSize = new Size(520, 0), Visible = false };

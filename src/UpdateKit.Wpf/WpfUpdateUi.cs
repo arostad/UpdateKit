@@ -151,7 +151,15 @@ public sealed class WpfUpdateUi : IUpdateUi
         var body = new StackPanel { Margin = new Thickness(24, 8, 24, 12) };
         body.Children.Add(new TextBlock
         {
-            Text = string.Format(CultureInfo.CurrentCulture, _strings.PromptBody, _displayName, offer.Version, _runningVersion),
+            Text = _strings.PromptTitle,
+            FontSize = 28,
+            FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 4, 0, 12),
+        });
+        body.Children.Add(new TextBlock
+        {
+            Text = string.Format(CultureInfo.CurrentCulture, _strings.PromptBody, _displayName, "v" + offer.Version, "v" + _runningVersion),
             TextWrapping = TextWrapping.Wrap,
         });
 
