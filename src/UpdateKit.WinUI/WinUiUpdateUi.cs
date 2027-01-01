@@ -31,6 +31,7 @@ public sealed class WinUiUpdateUi : IUpdateUi
     private readonly Window? _window;
     private Panel? _overlayHost;
     private ModalContentWindow? _current;
+    private readonly HashSet<FrameworkElement> _themeWatched = new();
 
     public WinUiUpdateUi(
         Window window,
@@ -428,6 +429,7 @@ public sealed class WinUiUpdateUi : IUpdateUi
             return ModalCloseReason.None;
         }
 
+        WatchHostTheme();
         _current = window;
         using var registration = cancellationToken.Register(() =>
         {
@@ -681,6 +683,30 @@ public sealed class WinUiUpdateUi : IUpdateUi
         return 1;
     }
 
+    private void WatchHostTheme()
+    {
+        WatchThemeElement(_window?.Content as FrameworkElement);
+        WatchThemeElement(_xamlRoot()?.Content as FrameworkElement);
+    }
+
+    private void WatchThemeElement(FrameworkElement? element)
+    {
+        if (element is null || !_themeWatched.Add(element))
+        {
+            return;
+        }
+
+        element.ActualThemeChanged += (_, _) =>
+        {
+            var open = _current;
+            if (open is null || open.HasClosed)
+            {
+                return;
+            }
+
+            open.ApplyTheme(CurrentTheme());
+        };
+    }
     private ElementTheme CurrentTheme()
     {
         if (_theme is not null)

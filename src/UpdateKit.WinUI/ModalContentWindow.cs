@@ -178,6 +178,17 @@ internal sealed class ModalContentWindow : Window
         }
     }
 
+    internal void ApplyTheme(ElementTheme theme)
+    {
+        if (_completed)
+        {
+            return;
+        }
+
+        _root.RequestedTheme = theme;
+        ApplyChrome();
+    }
+
     public void Reflow()
     {
         if (_completed)
